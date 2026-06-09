@@ -51,28 +51,54 @@
          name: Code-Coverage-Result
          path: coverage
          retention-days: 5         
+
     docker:
+      name: Containerization
       runs-on: ubuntu-latest
-      permissions:
+      permissions:            # adding permissions for the github token
         packages: write
       needs:
-       - unit-testing
-       - code-coverage
+        - unit-testing
+        - code-coverage
       steps:
-      - uses: actions/checkout@v4
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Convert repository owner to lowercase
-        id: lower
-        run: |
-          echo "repo=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-         context: .
-         push: true
-         tags: ghcr.io/${{ steps.lower.outputs.repo }}/solar-system:${{ github.sha }}  
+        - name: Checkout repo
+          uses: actions/checkout@v6
+
+        - name: docker Hub login
+          uses: docker/login-action@v4
+          with:
+            username: ${{ vars.DOCKERHUB_USERNAME }}
+            password: ${{ secrets.DOCKERHUB_PWD }}
+
+        - name: Docker build for testing
+          uses: docker/build-push-action@v7
+          with:
+            context: "."       # path where Dockerfile resides.
+            push: false        # Don't want to push now
+            tags: ${{ vars.DOCKERHUB_REPO }}/solar-system-2:${{ github.sha }}
+
+        - name: Docker Image testing
+          run: |
+            docker images
+            docker run --name solar-system-app -d \
+                -p 3000:3000 \
+                -e MONGO_URI=$MONGO_URI \
+                -e MONGO_USERNAME=$MONGO_USERNAME \
+                -e MONGO_PASSWORD=$MONGO_PASSWORD \
+                ${{ vars.DOCKERHUB_REPO }}/solar-system:${{ github.sha }}
+
+                ### just to test. Not actually using this
+
+                # export IP=$(docker inspect -f '{{ range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' solar-system-app)
+                export IP=$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' solar-system-app)
+                echo $IP
+                wget -q -O - 127.0.0.1:3000/live | grep live
+
+        - name: Docker push to dockerhub registry and ghcr 
+          uses: docker/build-push-action@v7
+          with:
+            context: "."
+            push: true
+            # To push to dockerhub
+            tags: |
+              ${{ vars.DOCKERHUB_REPO }}/solar-system-2:${{ github.sha }}
